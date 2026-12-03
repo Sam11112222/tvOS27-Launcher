@@ -32,26 +32,28 @@ import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import com.tvos27.launcher.data.GlassIntensity
 
 /**
- * Blurs the underlying home canvas when a tvOS 27 modal/Control Center overlay is active
- * (hardware RenderEffect on Android 12+; smooth no-op on older APIs to keep 60fps).
+ * Blurs the underlying home canvas when a tvOS 27 modal/Control Center overlay is active.
  */
 fun Modifier.tvOsBackdropBlur(active: Boolean): Modifier = composed {
     val tokens = LocalTvOsTokens.current
     val targetRadius = if (active && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         when (tokens.glassIntensity) {
-            GlassIntensity.LIQUID_GLASS -> 24.dp
-            GlassIntensity.REDUCE_TRANSPARENCY -> 18.dp
+            GlassIntensity.LIQUID_GLASS -> 28.dp
+            GlassIntensity.REDUCE_TRANSPARENCY -> 20.dp
             GlassIntensity.INCREASE_CONTRAST -> 12.dp
         }
     } else {
@@ -59,7 +61,7 @@ fun Modifier.tvOsBackdropBlur(active: Boolean): Modifier = composed {
     }
     val animatedRadius by animateDpAsState(
         targetValue = targetRadius,
-        animationSpec = tween(260),
+        animationSpec = tween(240),
         label = "backdropBlur"
     )
     if (animatedRadius > 0.dp) {
@@ -76,7 +78,7 @@ fun Modifier.tvOsBackdropBlur(active: Boolean): Modifier = composed {
 @Composable
 fun ModalBackdropScrim(
     onDismiss: () -> Unit,
-    scrimAlpha: Float = 0.44f,
+    scrimAlpha: Float = 0.18f,
     contentAlignment: Alignment = Alignment.Center,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -92,18 +94,15 @@ fun ModalBackdropScrim(
     )
 }
 
-/**
- * Consumes pointer taps on the modal surface itself without creating a stray focus node.
- */
 fun Modifier.consumePointerTap(): Modifier = this.pointerInput(Unit) {
     detectTapGestures { /* absorb tap inside modal */ }
 }
 
 /**
- * Apple tvOS 27 Liquid Glass surface container:
- * - Outer darkened separation rim for legibility over motion-heavy video/art
- * - Translucent refractive gradient fill adapting to Liquid Glass / Reduce Transparency / High Contrast
- * - Diagonal specular rim + subtle inner top caustic reflection
+ * Apple tvOS 27 Crystal Liquid Glass container:
+ * - Zero Android opaque RenderNode shadows (never creates muddy dark rectangles inside glass!)
+ * - Hollow outer perimeter aura only when focused/elevated
+ * - Luminous crystal gradient fill + directional top-to-bottom specular highlight rim
  */
 @Composable
 fun LiquidGlassSurface(
@@ -122,65 +121,73 @@ fun LiquidGlassSurface(
         elevated -> tokens.glassSurfaceElevated
         else -> tokens.glassSurfaceBase
     }
-    val fill by animateColorAsState(targetFill, tween(200), label = "glassFill")
+    val fill by animateColorAsState(targetFill, tween(180), label = "glassFill")
 
-    val tintAlpha = when (tokens.glassIntensity) {
-        GlassIntensity.LIQUID_GLASS -> if (focused) 0.28f else 0.12f
-        GlassIntensity.REDUCE_TRANSPARENCY -> if (focused) 0.20f else 0.08f
-        GlassIntensity.INCREASE_CONTRAST -> if (focused) 0.24f else 0.06f
+    val whiteSheenTop = when (tokens.glassIntensity) {
+        GlassIntensity.LIQUID_GLASS -> if (focused) 0.30f else if (elevated) 0.20f else 0.14f
+        GlassIntensity.REDUCE_TRANSPARENCY -> if (focused) 0.20f else 0.12f
+        GlassIntensity.INCREASE_CONTRAST -> if (focused) 0.22f else 0.08f
     }
 
     val specularTopAlpha by animateFloatAsState(
-        targetValue = if (focused) 0.90f else if (elevated) 0.48f else 0.34f,
-        animationSpec = tween(200),
+        targetValue = if (focused) 0.88f else if (elevated) 0.46f else 0.34f,
+        animationSpec = tween(180),
         label = "specularAlpha"
-    )
-
-    val shadowElevation by animateDpAsState(
-        targetValue = if (focused) 22.dp else if (elevated) 14.dp else 4.dp,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "glassElevation"
     )
 
     val specularBrush = Brush.linearGradient(
         colors = listOf(
             Color.White.copy(alpha = specularTopAlpha),
-            Color(0xFFBAE6FD).copy(alpha = specularTopAlpha * 0.36f),
-            tokens.specularHighlightSoft,
-            Color.White.copy(alpha = specularTopAlpha * 0.60f)
+            Color.White.copy(alpha = specularTopAlpha * 0.24f),
+            Color.White.copy(alpha = specularTopAlpha * 0.12f),
+            Color.White.copy(alpha = specularTopAlpha * 0.46f)
         )
     )
 
     val glassBrush = Brush.verticalGradient(
         colors = listOf(
-            (accentTint ?: Color.White).copy(alpha = tintAlpha * 0.72f),
+            (accentTint ?: Color.White).copy(alpha = whiteSheenTop),
             fill,
-            fill.copy(alpha = (fill.alpha + 0.16f).coerceAtMost(0.96f))
+            (accentTint ?: Color.White).copy(alpha = whiteSheenTop * 0.42f)
         )
     )
 
     Box(
         modifier = modifier
-            .shadow(
-                elevation = shadowElevation,
-                shape = shape,
-                ambientColor = (accentTint ?: Color.Black).copy(alpha = 0.55f),
-                spotColor = (accentTint ?: Color.Black).copy(alpha = 0.65f)
-            )
+            // Outer-only soft halo clipped OUTSIDE the glass shape so the interior stays 100% pure & translucent
+            .drawBehind {
+                if (focused || elevated) {
+                    val outline = shape.createOutline(size, layoutDirection, this)
+                    val path = Path().apply { addOutline(outline) }
+                    clipPath(path, clipOp = ClipOp.Difference) {
+                        val glowColor = if (focused) {
+                            (accentTint ?: Color(0xFFBAE6FD)).copy(alpha = 0.28f)
+                        } else {
+                            Color.Black.copy(alpha = 0.24f)
+                        }
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(glowColor, Color.Transparent),
+                                center = Offset(size.width / 2f, size.height / 2f),
+                                radius = size.maxDimension * 0.72f
+                            )
+                        )
+                    }
+                }
+            }
             .clip(shape)
             .background(glassBrush, shape)
-            .border(BorderStroke(1.dp, tokens.outerRimColor), shape)
-            .padding(1.dp)
-            .border(BorderStroke(if (focused) 2.dp else 1.dp, specularBrush), shape)
+            .border(BorderStroke(if (focused) 1.7.dp else 0.9.dp, specularBrush), shape)
             .drawBehind {
+                // Top-left refractive optical lens caustic
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = if (focused) 0.25f else 0.08f),
+                            Color.White.copy(alpha = if (focused) 0.22f else 0.08f),
                             Color.Transparent
                         ),
-                        center = Offset(size.width * 0.18f, 0f),
-                        radius = size.maxDimension * 0.76f
+                        center = Offset(size.width * 0.16f, 0f),
+                        radius = size.maxDimension * 0.65f
                     )
                 )
             }
@@ -191,7 +198,6 @@ fun LiquidGlassSurface(
 
 /**
  * Interactive tvOS 27 Liquid Glass Pill / Button with spring focus & press physics.
- * Uses clickable's single built-in focus target so TV remote OK/Enter always fires reliably.
  */
 @Composable
 fun LiquidGlassPillButton(
@@ -214,8 +220,8 @@ fun LiquidGlassPillButton(
 
     val scale by animateFloatAsState(
         targetValue = when {
-            isPressed -> 0.96f
-            isFocused -> 1.07f
+            isPressed -> 0.95f
+            isFocused -> 1.06f
             else -> 1.0f
         },
         animationSpec = spring(

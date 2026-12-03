@@ -38,11 +38,13 @@ class AppRepository(private val context: Context) {
 
         val merged = LinkedHashMap<String, Pair<ResolveInfo, Boolean>>()
         for (info in leanbackResolved) {
+            if (!info.activityInfo.enabled || !info.activityInfo.exported) continue
             val pkg = info.activityInfo.packageName
             if (pkg == context.packageName) continue
             merged.putIfAbsent(pkg, info to true)
         }
         for (info in standardResolved) {
+            if (!info.activityInfo.enabled || !info.activityInfo.exported) continue
             val pkg = info.activityInfo.packageName
             if (pkg == context.packageName) continue
             merged.putIfAbsent(pkg, info to false)

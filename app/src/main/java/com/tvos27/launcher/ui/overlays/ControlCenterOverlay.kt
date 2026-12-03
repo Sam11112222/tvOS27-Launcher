@@ -82,7 +82,7 @@ fun ControlCenterOverlay(
 
     ModalBackdropScrim(
         onDismiss = onDismiss,
-        scrimAlpha = 0.36f,
+        scrimAlpha = 0.14f,
         contentAlignment = Alignment.CenterEnd
     ) {
         LiquidGlassSurface(

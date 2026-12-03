@@ -1,11 +1,16 @@
 package com.tvos27.launcher.ui
 
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,13 +33,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.tvos27.launcher.data.HomeItem
@@ -57,6 +69,7 @@ import com.tvos27.launcher.ui.theme.LocalTvOsStrings
 import com.tvos27.launcher.ui.theme.LocalTvOsTokens
 import com.tvos27.launcher.ui.theme.TvOsTheme
 import com.tvos27.launcher.ui.theme.tvOsBackdropBlur
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -65,6 +78,7 @@ fun TvOsHomeScreen(controller: LauncherController) {
     val firstAppFocus = remember { FocusRequester() }
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
+    var hasAppliedInitialFocus by remember { mutableStateOf(false) }
 
     val isScrolledDown by remember {
         derivedStateOf { listState.firstVisibleItemIndex > 1 || listState.firstVisibleItemScrollOffset > 40 }
@@ -80,18 +94,27 @@ fun TvOsHomeScreen(controller: LauncherController) {
         }
     }
 
-    // Pressing Back while scrolled down in All Apps smoothly returns to Dock icon 1 (Apple TV behavior)
+    // Pressing Back while scrolled down in All Apps smoothly returns to Dock icon 1
     BackHandler(enabled = state.activeOverlay == ActiveOverlay.None && !state.isJiggleMode && isScrolledDown) {
         coroutineScope.launch {
             listState.animateScrollToItem(0)
+            delay(50)
             runCatching { firstAppFocus.requestFocus() }
         }
     }
 
+    var lastOverlay by remember { mutableStateOf(state.activeOverlay) }
+
     LaunchedEffect(state.isLoading, state.homeItems.size, state.activeOverlay) {
         if (!state.isLoading && state.homeItems.isNotEmpty() && state.activeOverlay == ActiveOverlay.None) {
-            runCatching { firstAppFocus.requestFocus() }
+            if (!hasAppliedInitialFocus || lastOverlay != ActiveOverlay.None) {
+                delay(90)
+                if (runCatching { firstAppFocus.requestFocus() }.isSuccess) {
+                    hasAppliedInitialFocus = true
+                }
+            }
         }
+        lastOverlay = state.activeOverlay
     }
 
     TvOsTheme(settings = state.settings) {
@@ -109,8 +132,8 @@ fun TvOsHomeScreen(controller: LauncherController) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val screenH = maxHeight
             val heroBackdropHeight = (screenH * 0.85f).coerceAtLeast(360.dp)
-            val topBarHeight = 62.dp
-            val posterHeaderHeight = (screenH * 0.50f - topBarHeight).coerceAtLeast(150.dp)
+            val topBarEstHeight = 68.dp
+            val posterHeaderHeight = (screenH * 0.50f - topBarEstHeight).coerceAtLeast(145.dp)
 
             Box(
                 modifier = Modifier
@@ -122,7 +145,6 @@ fun TvOsHomeScreen(controller: LauncherController) {
                     secondaryColor = state.activePoster?.secondaryColor ?: state.ambientSecondaryColor
                 )
 
-                // Pure visual hero poster layer behind top portion of Home Screen
                 if (!state.isLoading) {
                     HeroPosterBackdrop(
                         activePoster = state.activePoster,
@@ -154,19 +176,18 @@ fun TvOsHomeScreen(controller: LauncherController) {
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = 56.dp)
                     ) {
-                        // Zone 1: Top-right Time + Avatar Pill (non-overlapping)
+                        // Zone 1: Top-right unclipped Time + Avatar Pill
                         item(key = "top_bar") {
                             TopBar(
                                 profile = state.activeProfile,
                                 systemStatus = state.systemStatus,
                                 isJiggleMode = state.isJiggleMode,
                                 onDoneJiggle = { controller.setJiggleMode(false) },
-                                onOpenControlCenter = { controller.openOverlay(ActiveOverlay.ControlCenter) },
-                                modifier = Modifier.height(topBarHeight)
+                                onOpenControlCenter = { controller.openOverlay(ActiveOverlay.ControlCenter) }
                             )
                         }
 
-                        // Zone 2: Poster Title & Compact Chevron Switcher (non-overlapping)
+                        // Zone 2: Poster Title & Compact Chevron Switcher
                         item(key = "poster_header") {
                             PosterEditorialHeader(
                                 posters = state.posters,
@@ -177,18 +198,75 @@ fun TvOsHomeScreen(controller: LauncherController) {
                             )
                         }
 
-                        // Zone 3: Floating Liquid Glass Dock Capsule (Top Row 5 or 6 apps)
+                        // Zone 3: Floating Frosted Liquid Glass Dock Capsule (unclipped foreground cards!)
                         item(key = "floating_dock") {
-                            LiquidGlassSurface(
+                            val dockShape = RoundedCornerShape(28.dp)
+                            val activePoster = state.activePoster
+                            val posterBmp = remember(activePoster?.id) {
+                                activePoster?.let { controller.getPosterBitmap(it) }
+                            }
+
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 42.dp, vertical = 8.dp),
-                                shape = RoundedCornerShape(28.dp),
-                                elevated = true,
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+                                    .padding(horizontal = 40.dp, vertical = 6.dp)
                             ) {
+                                // Clipped Frosted Glass & Blurred Poster Refraction Lens behind the Dock icons
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .clip(dockShape)
+                                ) {
+                                    if (posterBmp != null) {
+                                        Image(
+                                            bitmap = posterBmp,
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            alignment = Alignment.BottomCenter,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .then(
+                                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                                        Modifier.blur(26.dp, BlurredEdgeTreatment.Rectangle)
+                                                    } else {
+                                                        Modifier
+                                                    }
+                                                )
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    colors = listOf(
+                                                        Color.White.copy(alpha = 0.22f),
+                                                        Color(0xFF141C2B).copy(alpha = 0.24f),
+                                                        Color.White.copy(alpha = 0.14f)
+                                                    )
+                                                )
+                                            )
+                                            .border(
+                                                BorderStroke(
+                                                    width = 1.dp,
+                                                    brush = Brush.linearGradient(
+                                                        colors = listOf(
+                                                            Color.White.copy(alpha = 0.56f),
+                                                            Color.White.copy(alpha = 0.12f),
+                                                            Color.White.copy(alpha = 0.34f)
+                                                        )
+                                                    )
+                                                ),
+                                                dockShape
+                                            )
+                                    )
+                                }
+
+                                // Unclipped Dock App Cards so focused cards scale & glow cleanly over the Dock edge
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
                                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                                 ) {
                                     for (col in 0 until columns) {
@@ -219,7 +297,7 @@ fun TvOsHomeScreen(controller: LauncherController) {
                             }
                         }
 
-                        // Zone 4: All Apps Grid (Row 1 peeks cleanly right below the Dock!)
+                        // Zone 4: All Apps Grid (Row 1 peeks cleanly right below the Dock)
                         if (libraryRows.isNotEmpty()) {
                             itemsIndexed(
                                 items = libraryRows,

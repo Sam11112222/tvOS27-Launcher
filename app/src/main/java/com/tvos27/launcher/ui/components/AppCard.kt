@@ -1,18 +1,14 @@
 package com.tvos27.launcher.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -47,13 +43,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -65,6 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.tvos27.launcher.data.AppArtwork
 import com.tvos27.launcher.data.AppEntry
 import com.tvos27.launcher.data.BuiltinApps
@@ -103,8 +102,8 @@ fun TvOsHomeCard(
 
     val scale by animateFloatAsState(
         targetValue = when {
-            isPressed -> 0.96f
-            isFocused -> 1.11f
+            isPressed -> 0.95f
+            isFocused -> 1.12f
             else -> 1.0f
         },
         animationSpec = spring(
@@ -112,12 +111,6 @@ fun TvOsHomeCard(
             stiffness = Spring.StiffnessMedium
         ),
         label = "cardScale"
-    )
-
-    val elevation by animateDpAsState(
-        targetValue = if (isFocused) 24.dp else 6.dp,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "cardElevation"
     )
 
     val normalizedCol = if (totalColumns > 1) {
@@ -164,7 +157,7 @@ fun TvOsHomeCard(
     val shape = RoundedCornerShape(18.dp)
 
     Column(
-        modifier = modifier,
+        modifier = modifier.zIndex(if (isFocused) 10f else 0f),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
@@ -179,12 +172,37 @@ fun TvOsHomeCard(
                     rotationZ = if (isJiggleMode) jiggleAngle else 0f
                     cameraDistance = 14f * density
                 }
-                .shadow(
-                    elevation = elevation,
-                    shape = shape,
-                    ambientColor = glowColor.copy(alpha = 0.60f),
-                    spotColor = Color.Black.copy(alpha = 0.80f)
-                )
+                // Hollow outer-only focus glow & drop shadow (never bleeds behind translucent cards)
+                .drawBehind {
+                    val outline = shape.createOutline(size, layoutDirection, this)
+                    val path = Path().apply { addOutline(outline) }
+                    clipPath(path, clipOp = ClipOp.Difference) {
+                        if (isFocused) {
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.42f),
+                                        glowColor.copy(alpha = 0.36f),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(size.width / 2f, size.height / 2f),
+                                    radius = size.maxDimension * 0.78f
+                                )
+                            )
+                        } else {
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.Black.copy(alpha = 0.28f),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(size.width / 2f, size.height * 0.56f),
+                                    radius = size.maxDimension * 0.62f
+                                )
+                            )
+                        }
+                    }
+                }
                 .clip(shape)
                 .onPreviewKeyEvent { event ->
                     if (event.type == KeyEventType.KeyDown) {
@@ -255,27 +273,25 @@ fun TvOsHomeCard(
                 }
             }
 
-            // tvOS 27 Liquid Glass outer dark separator + crisp specular rim + spotlight sheen
+            // Silky Apple tvOS 27 Liquid Glass specular rim + upper spotlight caustic
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .border(BorderStroke(0.75.dp, tokens.outerRimColor), shape)
-                    .padding(0.75.dp)
                     .border(
                         BorderStroke(
-                            width = if (isFocused) 2.2.dp else 0.9.dp,
+                            width = if (isFocused) 2.2.dp else 0.75.dp,
                             brush = Brush.linearGradient(
                                 colors = if (isFocused) {
                                     listOf(
-                                        Color.White.copy(alpha = 0.96f),
-                                        Color(0xFFBAE6FD).copy(alpha = 0.48f),
-                                        Color.White.copy(alpha = 0.80f)
+                                        Color.White.copy(alpha = 0.98f),
+                                        Color(0xFFBAE6FD).copy(alpha = 0.52f),
+                                        Color.White.copy(alpha = 0.85f)
                                     )
                                 } else {
                                     listOf(
-                                        Color.White.copy(alpha = 0.30f),
-                                        Color.White.copy(alpha = 0.06f),
-                                        Color.White.copy(alpha = 0.16f)
+                                        Color.White.copy(alpha = 0.34f),
+                                        Color.White.copy(alpha = 0.08f),
+                                        Color.White.copy(alpha = 0.18f)
                                     )
                                 }
                             )
@@ -287,7 +303,7 @@ fun TvOsHomeCard(
                             drawRect(
                                 brush = Brush.radialGradient(
                                     colors = listOf(
-                                        Color.White.copy(alpha = 0.25f),
+                                        Color.White.copy(alpha = 0.28f),
                                         Color.Transparent
                                     ),
                                     center = Offset(
@@ -303,41 +319,27 @@ fun TvOsHomeCard(
         }
 
         if (showLabelAlways) {
-            Spacer(modifier = Modifier.height(8.dp))
-            AnimatedVisibility(
-                visible = isFocused || isJiggleMode || item is HomeItem.Folder,
-                enter = fadeIn(tween(140)),
-                exit = fadeOut(tween(140))
-            ) {
-                Text(
-                    text = labelText,
-                    style = tokens.titleMedium.copy(
-                        fontWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (isFocused) Color.White else tokens.textSecondary,
-                        shadow = Shadow(
-                            color = Color.Black.copy(alpha = 0.7f),
-                            offset = Offset(0f, 2f),
-                            blurRadius = 6f
-                        )
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 6.dp)
-                )
-            }
-            if (!isFocused && !isJiggleMode && item !is HomeItem.Folder) {
-                Spacer(modifier = Modifier.height(22.dp))
-            }
+            Spacer(modifier = Modifier.height(7.dp))
+            Text(
+                text = labelText,
+                style = tokens.labelSmall.copy(
+                    fontWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (isFocused) Color.White else tokens.textSecondary.copy(alpha = 0.78f),
+                    shadow = Shadow(
+                        color = Color.Black.copy(alpha = 0.75f),
+                        offset = Offset(0f, 2f),
+                        blurRadius = 6f
+                    )
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 6.dp)
+            )
         }
     }
 }
 
-/**
- * Authentic Apple tvOS Settings Icon:
- * Dark graphite metallic squircle with concentric precision machined silver gear,
- * completely distinct from Android's flat system Settings icon.
- */
 @Composable
 private fun AppleTvOsSettingsIconArtwork(
     isFocused: Boolean,
@@ -524,7 +526,6 @@ private fun AppCardArtwork(
                             translationY = if (isFocused) -2f else 0f
                         }
                         .size(if (isFocused) 64.dp else 58.dp)
-                        .shadow(10.dp, RoundedCornerShape(15.dp))
                         .clip(RoundedCornerShape(15.dp))
                         .background(Color.White.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.Center

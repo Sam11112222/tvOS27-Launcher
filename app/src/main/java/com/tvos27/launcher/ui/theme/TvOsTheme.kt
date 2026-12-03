@@ -96,40 +96,41 @@ fun buildTokens(
 ): TvOsDesignTokens {
     val isDark = appearanceMode != AppearanceMode.LIGHT
 
+    // Airy, genuinely translucent crystal glass alpha values for LIQUID_GLASS
     val (surfaceAlpha, elevatedAlpha, focusedAlpha) = when (glassIntensity) {
-        GlassIntensity.LIQUID_GLASS -> Triple(0.16f, 0.24f, 0.34f)
-        GlassIntensity.REDUCE_TRANSPARENCY -> Triple(0.58f, 0.68f, 0.78f)
+        GlassIntensity.LIQUID_GLASS -> Triple(0.11f, 0.16f, 0.25f)
+        GlassIntensity.REDUCE_TRANSPARENCY -> Triple(0.56f, 0.66f, 0.76f)
         GlassIntensity.INCREASE_CONTRAST -> Triple(0.84f, 0.90f, 0.95f)
     }
 
-    val baseTone = if (isDark) Color(0xFF0E1420) else Color(0xFFF3F7FD)
-    val elevatedTone = if (isDark) Color(0xFF172133) else Color(0xFFFFFFFF)
-    val focusedTone = if (isDark) Color(0xFF22304A) else Color(0xFFFFFFFF)
+    val baseTone = if (isDark) Color(0xFF1A2232) else Color(0xFFF3F7FD)
+    val elevatedTone = if (isDark) Color(0xFF202A3C) else Color(0xFFFFFFFF)
+    val focusedTone = if (isDark) Color(0xFF33415C) else Color(0xFFFFFFFF)
 
     return TvOsDesignTokens(
         isDark = isDark,
         glassIntensity = glassIntensity,
         textScaleFactor = textScaleFactor,
         textPrimary = if (isDark) Color(0xFFF8FAFC) else Color(0xFF0B1324),
-        textSecondary = if (isDark) Color(0xCCDBE4F0) else Color(0xCC27344A),
-        textTertiary = if (isDark) Color(0x8CA6B5CC) else Color(0x8C4A5870),
+        textSecondary = if (isDark) Color(0xDCE2E8F0) else Color(0xCC27344A),
+        textTertiary = if (isDark) Color(0x9CB2C0D4) else Color(0x8C4A5870),
         glassSurfaceBase = baseTone.copy(alpha = surfaceAlpha),
         glassSurfaceElevated = elevatedTone.copy(alpha = elevatedAlpha),
         glassSurfaceFocused = focusedTone.copy(alpha = focusedAlpha),
         outerRimColor = if (glassIntensity == GlassIntensity.INCREASE_CONTRAST) {
             Color.White.copy(alpha = 0.85f)
         } else {
-            Color.Black.copy(alpha = if (isDark) 0.48f else 0.18f)
+            Color.Black.copy(alpha = if (isDark) 0.22f else 0.12f)
         },
         specularHighlightStrong = Color.White.copy(
             alpha = when (glassIntensity) {
-                GlassIntensity.LIQUID_GLASS -> 0.58f
+                GlassIntensity.LIQUID_GLASS -> 0.56f
                 GlassIntensity.REDUCE_TRANSPARENCY -> 0.42f
                 GlassIntensity.INCREASE_CONTRAST -> 0.92f
             }
         ),
         specularHighlightSoft = Color.White.copy(
-            alpha = if (isDark) 0.14f else 0.35f
+            alpha = if (isDark) 0.10f else 0.30f
         ),
         focusGlowColor = Color(0xFF7DD3FC)
     )
