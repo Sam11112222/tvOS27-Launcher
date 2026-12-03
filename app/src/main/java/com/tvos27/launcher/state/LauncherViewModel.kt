@@ -6,12 +6,14 @@ import android.net.Uri
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import com.tvos27.launcher.BuildConfig
 import com.tvos27.launcher.data.AerialTheme
 import com.tvos27.launcher.data.AppArtwork
 import com.tvos27.launcher.data.AppCategory
 import com.tvos27.launcher.data.AppEntry
 import com.tvos27.launcher.data.AppLanguage
 import com.tvos27.launcher.data.AppRepository
+import com.tvos27.launcher.data.AppUpdater
 import com.tvos27.launcher.data.AppearanceMode
 import com.tvos27.launcher.data.BuiltinApps
 import com.tvos27.launcher.data.GlassIntensity
@@ -22,6 +24,7 @@ import com.tvos27.launcher.data.LauncherPrefs
 import com.tvos27.launcher.data.LauncherSettings
 import com.tvos27.launcher.data.PosterItem
 import com.tvos27.launcher.data.PosterRepository
+import com.tvos27.launcher.data.ReleaseInfo
 import com.tvos27.launcher.data.SystemStatus
 import com.tvos27.launcher.data.SystemStatusMonitor
 import com.tvos27.launcher.data.TextScaleMode
@@ -29,6 +32,8 @@ import com.tvos27.launcher.data.TopShelfActionType
 import com.tvos27.launcher.data.TopShelfCard
 import com.tvos27.launcher.data.TopShelfStyle
 import com.tvos27.launcher.data.TvProfile
+import com.tvos27.launcher.data.UpdateUiState
+import com.tvos27.launcher.data.UpdateVersionParser
 import com.tvos27.launcher.ui.theme.TvOsStrings
 import com.tvos27.launcher.ui.theme.resolveStrings
 import com.tvos27.launcher.web.PosterWebServer
@@ -76,6 +81,7 @@ data class LauncherUiState(
     val activePosterId: String? = null,
     val webServerRunning: Boolean = false,
     val webServerUrls: List<String> = emptyList(),
+    val updateState: UpdateUiState = UpdateUiState.Idle,
     val toastMessage: String? = null
 ) {
     val activePoster: PosterItem?
@@ -103,6 +109,7 @@ class LauncherController(context: Context) {
     private val appContext = context.applicationContext
     private val repository = AppRepository(appContext)
     private val posterRepository = PosterRepository(appContext)
+    private val updater = AppUpdater(appContext)
     private val prefs = LauncherPrefs(appContext)
     private val statusMonitor = SystemStatusMonitor(appContext)
 
@@ -113,6 +120,7 @@ class LauncherController(context: Context) {
 
     private var packageReceiver: BroadcastReceiver? = null
     private var posterWebServer: PosterWebServer? = null
+    private var updateJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var idleSeconds = 0
     private var slideshowSecondsElapsed = 0
@@ -153,6 +161,10 @@ class LauncherController(context: Context) {
 
         refreshApps()
         startTicker()
+        scope.launch {
+            delay(4000L)
+            checkForUpdates(silent = true)
+        }
     }
 
     fun dispose() {
@@ -160,6 +172,7 @@ class LauncherController(context: Context) {
             runCatching { appContext.unregisterReceiver(it) }
         }
         stopWebUploadServer()
+        updateJob?.cancel()
         sleepTimerJob?.cancel()
         toastJob?.cancel()
     }
@@ -593,6 +606,77 @@ class LauncherController(context: Context) {
 
     fun toggleWebUploadServer() {
         if (_uiState.value.webServerRunning) stopWebUploadServer() else startWebUploadServer()
+    }
+
+    fun checkForUpdates(silent: Boolean = false) {
+        if (_uiState.value.updateState is UpdateUiState.Downloading) return
+        if (!silent) {
+            _uiState.update { it.copy(updateState = UpdateUiState.Checking) }
+        }
+        scope.launch {
+            val result = updater.fetchLatestRelease()
+            result.onSuccess { release ->
+                val current = BuildConfig.VERSION_NAME
+                if (release != null && UpdateVersionParser.isNewerVersion(current, release.versionName)) {
+                    _uiState.update { it.copy(updateState = UpdateUiState.Available(release)) }
+                    if (silent) {
+                        showToast(strings().updateFoundToast(release.versionName))
+                    }
+                } else {
+                    _uiState.update {
+                        if (silent) it
+                        else it.copy(updateState = UpdateUiState.UpToDate(current))
+                    }
+                }
+            }.onFailure { err ->
+                if (!silent) {
+                    _uiState.update {
+                        it.copy(updateState = UpdateUiState.Error(err.message ?: "Network error"))
+                    }
+                }
+            }
+        }
+    }
+
+    fun downloadAndInstallUpdate(release: ReleaseInfo) {
+        updateJob?.cancel()
+        _uiState.update {
+            it.copy(updateState = UpdateUiState.Downloading(release, 0, 0L, release.apkSizeBytes))
+        }
+        updateJob = scope.launch {
+            val res = updater.downloadApk(release) { pct, downloaded, total ->
+                _uiState.update {
+                    it.copy(updateState = UpdateUiState.Downloading(release, pct, downloaded, total))
+                }
+            }
+            res.onSuccess { file ->
+                _uiState.update { it.copy(updateState = UpdateUiState.ReadyToInstall(release, file)) }
+                installDownloadedUpdate(file)
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(updateState = UpdateUiState.Error(err.message ?: "Download failed"))
+                }
+            }
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        val current = _uiState.value.updateState
+        updateJob?.cancel()
+        if (current is UpdateUiState.Downloading) {
+            _uiState.update { it.copy(updateState = UpdateUiState.Available(current.release)) }
+        }
+    }
+
+    fun installDownloadedUpdate(apkFile: java.io.File) {
+        if (!updater.canRequestPackageInstalls()) {
+            showToast(strings().grantInstallPermissionToast)
+            updater.openInstallPermissionSettings()
+            return
+        }
+        if (!updater.launchApkInstaller(apkFile)) {
+            showToast(strings().updateCheckFailed("Installer launch failed"))
+        }
     }
 
     fun switchProfile(profileId: String) {

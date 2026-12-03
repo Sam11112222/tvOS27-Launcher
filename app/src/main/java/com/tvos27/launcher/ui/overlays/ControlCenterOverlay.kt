@@ -70,6 +70,7 @@ fun ControlCenterOverlay(
     onToggleEditMode: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
+    hasUpdateAvailable: Boolean = false,
     onDismiss: () -> Unit
 ) {
     val tokens = LocalTvOsTokens.current
@@ -489,6 +490,7 @@ fun ControlCenterOverlay(
 
                     LiquidGlassPillButton(
                         onClick = onOpenSettings,
+                        accentTint = if (hasUpdateAvailable) Color(0xFF38BDF8) else null,
                         shape = RoundedCornerShape(20.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
                         modifier = Modifier.weight(1f)
@@ -498,12 +500,23 @@ fun ControlCenterOverlay(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Settings,
-                                contentDescription = s.settings,
-                                tint = tokens.textPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            Box {
+                                Icon(
+                                    imageVector = Icons.Rounded.Settings,
+                                    contentDescription = s.settings,
+                                    tint = tokens.textPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                if (hasUpdateAvailable) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF38BDF8))
+                                    )
+                                }
+                            }
                             Text(
                                 text = s.settings,
                                 style = tokens.labelSmall.copy(color = tokens.textPrimary),

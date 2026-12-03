@@ -17,8 +17,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -55,9 +57,12 @@ import com.tvos27.launcher.data.GlassIntensity
 import com.tvos27.launcher.data.IconGridDensity
 import com.tvos27.launcher.data.LauncherSettings
 import com.tvos27.launcher.data.PosterItem
+import com.tvos27.launcher.data.ReleaseInfo
 import com.tvos27.launcher.data.SystemStatus
 import com.tvos27.launcher.data.TextScaleMode
 import com.tvos27.launcher.data.TvProfile
+import com.tvos27.launcher.data.UpdateUiState
+import java.io.File
 import com.tvos27.launcher.ui.theme.LiquidGlassPillButton
 import com.tvos27.launcher.ui.theme.LiquidGlassSurface
 import com.tvos27.launcher.ui.theme.LocalTvOsStrings
@@ -85,6 +90,11 @@ fun SettingsOverlay(
     activePosterId: String?,
     webServerRunning: Boolean,
     webServerUrls: List<String>,
+    updateState: UpdateUiState,
+    onCheckUpdates: () -> Unit,
+    onDownloadUpdate: (ReleaseInfo) -> Unit,
+    onCancelDownload: () -> Unit,
+    onInstallUpdate: (File) -> Unit,
     getPosterBitmap: (PosterItem) -> ImageBitmap?,
     onToggleWebUploadServer: () -> Unit,
     onImportPosterUri: (Uri) -> Unit,
@@ -192,12 +202,29 @@ fun SettingsOverlay(
                                 }
                                 .then(if (idx == 0) Modifier.focusRequester(firstFocus) else Modifier)
                         ) {
-                            Text(
-                                text = tabTitle(tab),
-                                style = tokens.titleMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = tabTitle(tab),
+                                    style = tokens.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (tab == SettingsTab.SYSTEM &&
+                                    (updateState is UpdateUiState.Available || updateState is UpdateUiState.ReadyToInstall)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(9.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF38BDF8))
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -606,6 +633,157 @@ fun SettingsOverlay(
                             }
 
                             SettingsTab.SYSTEM -> {
+                                SectionHeader(s.sectionOnlineUpdate)
+                                LiquidGlassSurface(
+                                    shape = RoundedCornerShape(22.dp),
+                                    accentTint = if (updateState is UpdateUiState.Available || updateState is UpdateUiState.ReadyToInstall) {
+                                        Color(0xFF38BDF8)
+                                    } else null,
+                                    contentPadding = PaddingValues(18.dp)
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        Text(
+                                            text = s.versionLabel(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE),
+                                            style = tokens.titleMedium
+                                        )
+
+                                        when (updateState) {
+                                            UpdateUiState.Idle -> {
+                                                Text(
+                                                    text = s.upToDateText(BuildConfig.VERSION_NAME),
+                                                    style = tokens.bodyMedium
+                                                )
+                                                LiquidGlassPillButton(
+                                                    onClick = onCheckUpdates,
+                                                    accentTint = Color(0xFF38BDF8),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .focusRequester(rightPaneFocus)
+                                                ) {
+                                                    Text(s.checkForUpdates, style = tokens.titleMedium)
+                                                }
+                                            }
+                                            UpdateUiState.Checking -> {
+                                                Text(
+                                                    text = s.checkingUpdates,
+                                                    style = tokens.bodyMedium
+                                                )
+                                                LiquidGlassPillButton(
+                                                    onClick = {},
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .focusRequester(rightPaneFocus)
+                                                ) {
+                                                    Text(s.checkingUpdates, style = tokens.titleMedium)
+                                                }
+                                            }
+                                            is UpdateUiState.UpToDate -> {
+                                                Text(
+                                                    text = s.upToDateText(updateState.currentVersion),
+                                                    style = tokens.bodyMedium.copy(color = Color(0xFF6EE7B7))
+                                                )
+                                                LiquidGlassPillButton(
+                                                    onClick = onCheckUpdates,
+                                                    accentTint = Color(0xFF38BDF8),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .focusRequester(rightPaneFocus)
+                                                ) {
+                                                    Text(s.checkForUpdates, style = tokens.titleMedium)
+                                                }
+                                            }
+                                            is UpdateUiState.Available -> {
+                                                Text(
+                                                    text = s.updateAvailableText(updateState.release.versionName),
+                                                    style = tokens.titleMedium.copy(color = Color(0xFF7DD3FC))
+                                                )
+                                                if (updateState.release.releaseNotes.isNotBlank()) {
+                                                    Text(
+                                                        text = updateState.release.releaseNotes,
+                                                        style = tokens.bodyMedium,
+                                                        maxLines = 4,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                LiquidGlassPillButton(
+                                                    onClick = { onDownloadUpdate(updateState.release) },
+                                                    selected = true,
+                                                    accentTint = Color(0xFF38BDF8),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .focusRequester(rightPaneFocus)
+                                                ) {
+                                                    Text(
+                                                        s.downloadAndInstall(updateState.release.versionName),
+                                                        style = tokens.titleMedium
+                                                    )
+                                                }
+                                            }
+                                            is UpdateUiState.Downloading -> {
+                                                Text(
+                                                    text = s.downloadingProgress(updateState.percent),
+                                                    style = tokens.titleMedium.copy(color = Color(0xFF7DD3FC))
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(8.dp)
+                                                        .clip(RoundedCornerShape(999.dp))
+                                                        .background(Color.White.copy(alpha = 0.16f))
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxHeight()
+                                                            .fillMaxWidth((updateState.percent / 100f).coerceIn(0f, 1f))
+                                                            .clip(RoundedCornerShape(999.dp))
+                                                            .background(Color(0xFF38BDF8))
+                                                    )
+                                                }
+                                                LiquidGlassPillButton(
+                                                    onClick = onCancelDownload,
+                                                    accentTint = Color(0xFFF87171),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .focusRequester(rightPaneFocus)
+                                                ) {
+                                                    Text(s.cancelDownload, style = tokens.titleMedium)
+                                                }
+                                            }
+                                            is UpdateUiState.ReadyToInstall -> {
+                                                Text(
+                                                    text = s.updateAvailableText(updateState.release.versionName),
+                                                    style = tokens.titleMedium.copy(color = Color(0xFF6EE7B7))
+                                                )
+                                                LiquidGlassPillButton(
+                                                    onClick = { onInstallUpdate(updateState.apkFile) },
+                                                    selected = true,
+                                                    accentTint = Color(0xFF10B981),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .focusRequester(rightPaneFocus)
+                                                ) {
+                                                    Text(s.installNow, style = tokens.titleMedium)
+                                                }
+                                            }
+                                            is UpdateUiState.Error -> {
+                                                Text(
+                                                    text = s.updateCheckFailed(updateState.message),
+                                                    style = tokens.bodyMedium.copy(color = Color(0xFFFCA5A5))
+                                                )
+                                                LiquidGlassPillButton(
+                                                    onClick = onCheckUpdates,
+                                                    accentTint = Color(0xFF38BDF8),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .focusRequester(rightPaneFocus)
+                                                ) {
+                                                    Text(s.checkForUpdates, style = tokens.titleMedium)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
                                 SectionHeader(s.sectionLauncherIntegration)
                                 Text(
                                     text = if (systemStatus.isDefaultHomeLauncher) {
@@ -618,9 +796,7 @@ fun SettingsOverlay(
                                 LiquidGlassPillButton(
                                     onClick = onOpenHomeLauncherSettings,
                                     accentTint = Color(0xFF38BDF8),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .focusRequester(rightPaneFocus)
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text(s.chooseDefaultHome, style = tokens.titleMedium)
                                 }
@@ -632,12 +808,8 @@ fun SettingsOverlay(
                                 ) {
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(
-                                            s.versionLabel(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE),
-                                            style = tokens.titleMedium
-                                        )
-                                        Text(
                                             s.networkLabel(s.networkStatusLabel(systemStatus.networkLabel)),
-                                            style = tokens.bodyMedium
+                                            style = tokens.titleMedium
                                         )
                                         Text(
                                             s.storageLabel(systemStatus.storageSummary),

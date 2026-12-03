@@ -50,6 +50,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.tvos27.launcher.data.HomeItem
+import com.tvos27.launcher.data.UpdateUiState
 import com.tvos27.launcher.state.ActiveOverlay
 import com.tvos27.launcher.state.LauncherController
 import com.tvos27.launcher.ui.components.AmbientBackdrop
@@ -488,6 +489,8 @@ fun TvOsHomeScreen(controller: LauncherController) {
                     },
                     onOpenSearch = { controller.openOverlay(ActiveOverlay.Search) },
                     onOpenSettings = { controller.openOverlay(ActiveOverlay.Settings) },
+                    hasUpdateAvailable = state.updateState is UpdateUiState.Available ||
+                        state.updateState is UpdateUiState.ReadyToInstall,
                     onDismiss = controller::closeOverlay
                 )
             }
@@ -508,6 +511,11 @@ fun TvOsHomeScreen(controller: LauncherController) {
                     activePosterId = state.activePosterId,
                     webServerRunning = state.webServerRunning,
                     webServerUrls = state.webServerUrls,
+                    updateState = state.updateState,
+                    onCheckUpdates = { controller.checkForUpdates(silent = false) },
+                    onDownloadUpdate = controller::downloadAndInstallUpdate,
+                    onCancelDownload = controller::cancelUpdateDownload,
+                    onInstallUpdate = controller::installDownloadedUpdate,
                     getPosterBitmap = controller::getPosterBitmap,
                     onToggleWebUploadServer = controller::toggleWebUploadServer,
                     onImportPosterUri = controller::importPosterFromUri,

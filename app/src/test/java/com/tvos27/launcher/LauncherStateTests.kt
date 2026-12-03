@@ -5,6 +5,7 @@ import com.tvos27.launcher.data.AppearanceMode
 import com.tvos27.launcher.data.GlassIntensity
 import com.tvos27.launcher.data.GridLayoutEngine
 import com.tvos27.launcher.data.HomeItem
+import com.tvos27.launcher.data.UpdateVersionParser
 import com.tvos27.launcher.ui.theme.buildTokens
 import com.tvos27.launcher.ui.theme.resolveStrings
 import org.junit.Assert.assertEquals
@@ -121,5 +122,33 @@ class LauncherStateTests {
         assertEquals("All Apps", enExplicit.allApps)
         assertTrue(autoZh.isChinese)
         assertFalse(autoEn.isChinese)
+    }
+
+    @Test
+    fun updateVersionParser_comparesVersionsAndParsesGitHubRelease() {
+        assertTrue(UpdateVersionParser.isNewerVersion("27.0.5", "v27.0.6"))
+        assertTrue(UpdateVersionParser.isNewerVersion("27.0.5", "27.1.0"))
+        assertFalse(UpdateVersionParser.isNewerVersion("27.0.5", "v27.0.5"))
+        assertFalse(UpdateVersionParser.isNewerVersion("27.0.6", "27.0.5"))
+
+        val sampleJson = """
+            {
+              "tag_name": "v27.0.6",
+              "name": "tvOS 27 Home v27.0.6",
+              "body": "Added OTA update support",
+              "assets": [
+                {
+                  "name": "tvOS27Home-v27.0.6-debug.apk",
+                  "size": 17123456,
+                  "browser_download_url": "https://github.com/Sam11112222/tvOS27-Launcher/releases/download/v27.0.6/tvOS27Home-v27.0.6-debug.apk"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val release = UpdateVersionParser.parseGitHubReleaseJson(sampleJson)
+        assertEquals("27.0.6", release?.versionName)
+        assertEquals("tvOS27Home-v27.0.6-debug.apk", release?.apkFileName)
+        assertEquals(17123456L, release?.apkSizeBytes)
     }
 }

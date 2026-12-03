@@ -119,7 +119,9 @@ dependencies {
 
     implementation("androidx.tv:tv-material:1.0.0")
     implementation("org.nanohttpd:nanohttpd:2.3.1")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20231013")
     debugImplementation("androidx.compose.ui:ui-tooling:1.7.6")
 }
